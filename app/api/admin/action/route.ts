@@ -12,7 +12,6 @@ export async function POST(request: Request) {
   const action = text(body, "action");
   const role = String(session.profile.role || "super_admin");
   const canMutate = role !== "read_only";
-  const financeRole = role === "super_admin" || role === "finance_admin";
   const canManageLogins = ["super_admin", "operations_admin", "support_admin", "admin"].includes(role.toLowerCase());
   const actor = String(session.profile.name || session.profile.email || session.uid);
   const now = new Date().toISOString();
@@ -35,15 +34,15 @@ export async function POST(request: Request) {
   try {
     let result: unknown = { ok: true };
     switch (action) {
-      case "addCredits": {
+      case "setMembershipQuota": {
         requireMutable();
         const userId = text(body, "userId");
-        const walletType = text(body, "walletType");
-        const creditAmount = amount(body, "amount");
-        if (!userId || !Number.isInteger(creditAmount) || creditAmount < 1 || creditAmount > 1_000_000) throw new Error("Enter a valid client and credit amount.");
-        if (!["practo", "redcliffe", "thyrocare"].includes(walletType)) throw new Error("Select a valid provider wallet.");
-        result = await callAdminApi("/admin/credits/adjust", session.idToken, {
-          userId, amount: creditAmount, walletType, note: text(body, "note") || undefined,
+        const provider = text(body, "provider");
+        const monthlyQuota = amount(body, "monthlyQuota");
+        if (!userId || !["practo", "redcliffe", "thyrocare"].includes(provider)) throw new Error("Select a client and membership provider.");
+        if (!Number.isInteger(monthlyQuota) || monthlyQuota < 0 || monthlyQuota > 10_000) throw new Error("Enter a monthly booking allowance from 0 to 10,000.");
+        result = await callAdminApi(`/admin/users/${encodeURIComponent(userId)}/membership-quota`, session.idToken, {
+          provider, monthlyQuota, note: text(body, "note") || undefined,
         }, "POST");
         break;
       }
@@ -139,17 +138,6 @@ export async function POST(request: Request) {
         result = await callAdminApi(`/admin/users/${encodeURIComponent(userId)}`, session.idToken, undefined, "DELETE");
         break;
       }
-      case "getCreditSettings": {
-        result = await callAdminApi("/admin/settings/credits", session.idToken, undefined, "GET");
-        break;
-      }
-      case "setPractoFee": {
-        requireMutable();
-        const fee = amount(body, "practoConsultFeeRupees");
-        if (!Number.isInteger(fee) || fee < 1 || fee > 100_000) throw new Error("Enter a fee between 1 and 1,00,000.");
-        result = await callAdminApi("/admin/settings/credits", session.idToken, { practoConsultFeeRupees: fee }, "POST");
-        break;
-      }
       case "setOrderStatus": {
         requireMutable();
         result = await callAdminApi(`/admin/orders/${encodeURIComponent(text(body, "orderId"))}/status`, session.idToken, {
@@ -208,42 +196,6 @@ export async function POST(request: Request) {
         result = await callAdminApi(`/admin/vendors/${encodeURIComponent(text(body, "vendorId"))}/sync`, session.idToken, {}, "POST");
         break;
       }
-      case "setCatalogPrice": {
-        requireMutable();
-        const vendorId = text(body, "vendorId").toLowerCase();
-        const itemId = text(body, "itemId");
-        const specialityId = text(body, "specialityId");
-        const customerPriceRupees = amount(body, "customerPriceRupees");
-        if (!["practo", "redcliffe"].includes(vendorId) || !itemId) {
-          throw new Error("Select a valid provider product or Practo doctor.");
-        }
-        if (!Number.isFinite(customerPriceRupees) || customerPriceRupees < 1 || customerPriceRupees > 100000) {
-          throw new Error("Enter a customer price between ₹1 and ₹1,00,000.");
-        }
-        result = await callAdminApi("/admin/catalog-pricing", session.idToken, {
-          vendorId,
-          itemId,
-          ...(specialityId ? { specialityId } : {}),
-          customerPricePaise: Math.round(customerPriceRupees * 100),
-        }, "POST");
-        break;
-      }
-      case "setProviderApiRate": {
-        requireMutable();
-        const vendorId = text(body, "vendorId").toLowerCase();
-        const itemId = text(body, "itemId");
-        const providerApiRateRupees = amount(body, "providerApiRateRupees");
-        if (vendorId !== "thyrocare" || !itemId) throw new Error("Select a Thyrocare product.");
-        if (!Number.isFinite(providerApiRateRupees) || providerApiRateRupees < 1 || providerApiRateRupees > 100000) {
-          throw new Error("Enter a provider API rate between ₹1 and ₹1,00,000.");
-        }
-        result = await callAdminApi("/admin/catalog-pricing", session.idToken, {
-          vendorId,
-          itemId,
-          providerApiRatePaise: Math.round(providerApiRateRupees * 100),
-        }, "POST");
-        break;
-      }
       case "saveMembershipPlan": {
         requireMutable();
         const benefits = Array.isArray(body.benefits) ? body.benefits : [];
@@ -251,7 +203,6 @@ export async function POST(request: Request) {
         result = await callAdminApi(planId ? `/admin/membership-plans/${encodeURIComponent(planId)}` : "/admin/membership-plans", session.idToken, {
           name: text(body, "name"),
           description: text(body, "description"),
-          pricePaise: amount(body, "pricePaise"),
           validityDays: amount(body, "validityDays"),
           active: body.active !== false,
           benefits,
@@ -266,13 +217,8 @@ export async function POST(request: Request) {
           planId: text(body, "planId"),
           name: text(body, "name"),
           description: text(body, "description"),
-          pricePaise: amount(body, "pricePaise"),
           startDate: text(body, "startDate"),
           expiryDate: text(body, "expiryDate"),
-          paymentConfirmed: body.paymentConfirmed === true,
-          paymentReference: text(body, "paymentReference"),
-          paymentMethod: text(body, "paymentMethod") || "other",
-          paymentAmountPaise: amount(body, "paymentAmountPaise"),
           adminNote: text(body, "adminNote"),
           benefits: Array.isArray(body.benefits) ? body.benefits : [],
         }, "POST");
@@ -360,70 +306,6 @@ export async function POST(request: Request) {
         if (!id) throw new Error("Select an order to refresh.");
         result = await callAdminApi(`/orders/${encodeURIComponent(id)}/refresh`, session.idToken, {}, "POST");
         await audit("PARTNER_ORDER_STATUS_REFRESHED", "order", id, "Provider order status checked from the admin web panel.");
-        break;
-      }
-      case "refundOrder": {
-        requireMutable();
-        const id = text(body, "orderId");
-        const reason = text(body, "reason");
-        if (!reason) throw new Error("Enter a reason for the refund request.");
-        await patchDocument(`orders/${id}`, { refundRequestedAt: now, refundRequestedBy: "admin", refundReason: reason }, session.idToken);
-        await audit("REFUND_REQUESTED", "order", id, reason);
-        break;
-      }
-      case "createManualOrder": {
-        requireMutable();
-        const customerName = text(body, "customerName");
-        const customerPhone = text(body, "customerPhone");
-        const companyId = text(body, "companyId");
-        const companyName = text(body, "companyName");
-        const productName = text(body, "productName");
-        const amountPaise = amount(body, "amountPaise");
-        if (!customerName || !customerPhone || !companyId || !productName || !Number.isInteger(amountPaise) || amountPaise < 0) throw new Error("Complete the required manual order fields.");
-        const id = crypto.randomUUID();
-        const formatted = `INR ${(amountPaise / 100).toFixed(2)}`;
-        await createDocument("orders", {
-          orderNumber: id,
-          customerName,
-          customerPhone,
-          customerCity: text(body, "customerCity"),
-          companyId,
-          companyName,
-          companyCode: text(body, "companyCode"),
-          productName,
-          amountPaise,
-          amountFormatted: formatted,
-          commissionRate: 0,
-          commissionPaise: 0,
-          commissionFormatted: "INR 0",
-          partnerPayablePaise: amountPaise,
-          partnerPayableFormatted: formatted,
-          gateway: "MANUAL",
-          paymentStatus: "PENDING",
-          orderStatus: "NEW",
-          partnerStatus: "PENDING",
-          orchestrationSteps: [],
-          notesCount: 0,
-          dispatchRequestedAt: now,
-          createdAt: now,
-        }, session.idToken, id);
-        await audit("MANUAL_ORDER_CREATED", "order", id, `Manual order created for ${customerName}.`);
-        result = { id };
-        break;
-      }
-      case "approveSettlement":
-      case "markSettlementPaid":
-      case "resolveSettlementMismatch": {
-        requireMutable();
-        if (!financeRole) throw new Error("Only finance admins can update settlements.");
-        const id = text(body, "settlementId");
-        const fields = action === "approveSettlement"
-          ? { status: "APPROVED", dualSignOff: true, approvedAt: now }
-          : action === "markSettlementPaid"
-            ? { status: "PAID", dualSignOff: true, paidAt: now }
-            : { status: "UNDER_REVIEW", mismatchNote: null, escalationId: null };
-        await patchDocument(`settlements/${id}`, fields, session.idToken);
-        await audit(action.toUpperCase(), "settlement", id, "Settlement updated from the admin web panel.");
         break;
       }
       default:

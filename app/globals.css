@@ -159,7 +159,6 @@ tbody td small { display: block; }
 .person-cell small { max-width: 175px; overflow: hidden; color: #99a39b; font-size: 8px; text-overflow: ellipsis; }
 .clickable-row { cursor: pointer; }.clickable-row:hover { background: #fafcf9; }
 .row-arrow { color: #9daa9f; font-size: 15px; }
-.total-coins { color: var(--green) !important; }
 .status-pill { display: inline-flex; align-items: center; gap: 5px; max-width: 150px; padding: 4px 7px; overflow: hidden; border-radius: 20px; font-size: 8px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .status-pill i { width: 5px; height: 5px; flex: 0 0 auto; border-radius: 50%; background: currentColor; }
 .status-pill.success { color: #277c40; background: #edf8ef; }.status-pill.warning { color: #a36a0d; background: #fff5df; }.status-pill.danger { color: #b13f3a; background: #fff0ee; }.status-pill.neutral { color: #657269; background: #f1f4f1; }
@@ -199,7 +198,6 @@ tbody td small { display: block; }
 .provider-actions { display: flex; gap: 8px; }.provider-actions .text-button { font-size: 8px; }
 .provider-sync-link { width: 100%; display: flex; justify-content: space-between; margin-top: 12px; padding: 8px 0 0; color: var(--green); border: 0; border-top: 1px solid #eff2ef; background: transparent; font-size: 9px; font-weight: 750; }
 .toolbar-row + .provider-grid + .panel { margin-top: 4px; }
-.positive-amount { color: #287b3e !important; font-weight: 800; }.negative-amount { color: #b84842 !important; font-weight: 800; }
 .segmented { display: flex; gap: 4px; width: max-content; max-width: 100%; margin-bottom: 13px; padding: 4px; border: 1px solid #e6ece6; border-radius: 9px; background: #fff; }
 .segmented button { display: flex; align-items: center; gap: 7px; padding: 7px 10px; color: #77837a; border: 0; border-radius: 6px; background: transparent; font-size: 9px; font-weight: 750; }.segmented button.selected { color: var(--green-dark); background: #eaf4eb; }.segmented button span { color: #8a988e; font-size: 8px; }
 .data-warning, .partial-warning { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; padding: 10px 12px; color: #855d1c; border: 1px solid #f0e0be; border-radius: 8px; background: #fff9ed; font-size: 10px; }
@@ -217,7 +215,6 @@ tbody td small { display: block; }
 .client-drawer { width: min(520px, 100%); height: 100%; overflow-y: auto; padding: 21px 22px 28px; background: #fbfcfb; box-shadow: -15px 0 45px rgba(20,40,25,.15); }
 .drawer-head { display: flex; align-items: center; justify-content: space-between; }.drawer-person { display: flex; flex-direction: column; align-items: center; padding: 18px 0 16px; text-align: center; }.drawer-person h2 { margin: 10px 0 3px; font-size: 17px; }.drawer-person p { margin: 0; color: #748177; font-size: 10px; }.subtle-id { margin-top: 5px; color: #a0aaa2; font-family: var(--font-geist-mono), monospace; font-size: 8px; }
 .detail-contact { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; overflow: hidden; margin-bottom: 12px; border: 1px solid #e7ece7; border-radius: 9px; background: #e7ece7; }.detail-contact > div { min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 10px; background: #fff; }.detail-contact small { color: #9aa49d; font-size: 8px; }.detail-contact strong { overflow: hidden; color: #455248; font-size: 9px; text-overflow: ellipsis; }
-.wallet-total-card { display: flex; flex-direction: column; gap: 5px; padding: 14px; color: #fff; border-radius: 11px; background: linear-gradient(125deg, #16752f, #0b5f28); }.wallet-total-card span { color: rgba(255,255,255,.8); font-size: 9px; font-weight: 750; }.wallet-total-card strong { font-size: 22px; letter-spacing: -.03em; }.wallet-total-card small { color: rgba(255,255,255,.7); font-size: 8px; }
 .drawer-section { margin-top: 17px; padding: 13px; border: 1px solid #e8ede8; border-radius: 10px; background: #fff; }.compact-heading { margin: 0 0 7px; }.wallet-row { min-height: 50px; display: flex; align-items: center; gap: 8px; border-top: 1px solid #f0f3f0; }.wallet-icon { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 8px; font-size: 12px; }.wallet-icon.blue { color: #3867c2; background: #edf2fd; }.wallet-icon.violet { color: #7251ba; background: #f2effa; }.wallet-icon.green { color: #1b7b3a; background: #e8f5e9; }.wallet-info { min-width: 0; display: flex; flex: 1; flex-direction: column; gap: 3px; }.wallet-info strong { overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }.wallet-info small { color: #98a39a; font-size: 8px; }.wallet-row > strong { color: #344638; font-size: 9px; }
 
 .practo-profile-list { display: grid; gap: 9px; }
@@ -261,8 +258,6 @@ tbody td small { display: block; }
   .sidebar { width: 50px; flex-basis: 50px; padding-inline: 5px; }.main-area { width: calc(100% - 50px); }.page-content { padding-inline: 9px; }.topbar { padding-inline: 9px; }.metric-grid-4 { gap: 7px; }.metric-card { min-height: 99px; padding: 10px; }.metric-icon { width: 23px; height: 23px; margin-bottom: 8px; }.metric-label { font-size: 8px; }.metric-value { font-size: 15px; }.page-title-row { flex-direction: column; }.page-title-row > .button { align-self: flex-end; }.panel { padding: 12px 9px 10px; }.panel-head { align-items: center; }.panel-head h2 { font-size: 11px; }.report-grid { gap: 8px; }.form-grid { grid-template-columns: 1fr; }.drawer-backdrop { justify-content: stretch; }.client-drawer { width: 100%; padding-inline: 14px; }.footer-line span:last-child { text-align: right; }
 }
 
-
-.fee-form { display: flex; gap: 10px; align-items: center; }.fee-form input { flex: 1; min-width: 0; }.fee-form .button { flex: 0 0 auto; }
 
 /* Clearer, more spacious RHS admin workspace. */
 body { font-size: 14px; color: #17231b; }
