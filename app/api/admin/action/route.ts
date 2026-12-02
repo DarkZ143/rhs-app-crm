@@ -62,7 +62,7 @@ export async function POST(request: Request) {
         const values = body.completedTaskIds;
         const allowed = new Set([
           "redcliffe_cbc", "redcliffe_thyroid", "redcliffe_hba1c",
-          "thyrocare_thyroid", "thyrocare_hba1c", "thyrocare_lipid", "thyrocare_vitamins",
+          "thyrocare_cbc",
           "practo_general_physician", "practo_dermatology", "practo_cardiology",
         ]);
         if (!userId || !Array.isArray(values) || values.length > allowed.size

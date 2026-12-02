@@ -65,14 +65,17 @@ const staySecureTasks = [
   { id: "redcliffe_cbc", label: "Redcliffe · Complete Blood Count (CBC)" },
   { id: "redcliffe_thyroid", label: "Redcliffe · Thyroid Profile" },
   { id: "redcliffe_hba1c", label: "Redcliffe · HbA1c" },
-  { id: "thyrocare_thyroid", label: "Thyrocare · Thyroid Profile" },
-  { id: "thyrocare_hba1c", label: "Thyrocare · HbA1c" },
-  { id: "thyrocare_lipid", label: "Thyrocare · Lipid Profile" },
-  { id: "thyrocare_vitamins", label: "Thyrocare · Vitamins Profile" },
+  { id: "thyrocare_cbc", label: "Thyrocare · Complete Blood Count (CBC)" },
   { id: "practo_general_physician", label: "Practo · General Physician consultation" },
   { id: "practo_dermatology", label: "Practo · Dermatology consultation" },
   { id: "practo_cardiology", label: "Practo · Cardiology consultation" },
 ];
+const notificationActionLabelDefaults: Record<string, string> = {
+  "/lab-marketplace": "Lab test",
+  "/teleconsult": "Teleconsultant",
+  "/view-report": "View your report",
+  "/plan-benefits": "View your plan",
+};
 
 function StaySecureTaskAdmin({
   client,
@@ -85,8 +88,11 @@ function StaySecureTaskAdmin({
   busy: boolean;
   runAction: (action: string, values?: Record<string, unknown>, message?: string) => Promise<unknown>;
 }) {
+  const visibleTaskIds = new Set(staySecureTasks.map((task) => task.id));
   const completed = Array.isArray(client.staySecureCompletedTaskIds)
-    ? client.staySecureCompletedTaskIds.filter((id): id is string => typeof id === "string")
+    ? client.staySecureCompletedTaskIds.filter(
+        (id): id is string => typeof id === "string" && visibleTaskIds.has(id),
+      )
     : [];
   const setCompleted = (taskId: string, checked: boolean) => {
     const next = new Set(completed);
@@ -195,6 +201,18 @@ function text(row: Row | null | undefined, ...keys: string[]) {
   }
   return "";
 }
+function isThyrocare(row: Row) {
+  return text(row, "vendorId", "companyId", "companyCode", "companyName", "providerName")
+    .toLowerCase()
+    .includes("thyrocare");
+}
+function isCbc(row: Row) {
+  const displayName = text(row, "name", "title", "productName", "testName", "serviceName");
+  return /\b(cbc|complete blood count|full blood count|haemogram|hemogram)\b/i.test(displayName);
+}
+function isVisibleCatalogProduct(row: Row) {
+  return !isThyrocare(row) || isCbc(row);
+}
 function number(row: Row | null | undefined, ...keys: string[]) {
   for (const key of keys) {
     const value = row?.[key];
@@ -244,6 +262,7 @@ function localDateInput(value: Date) {
 }
 
 export default function AdminConsole() {
+  const [darkMode, setDarkMode] = useState(false);
   const [admin, setAdmin] = useState<Admin | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [data, setData] = useState<AdminData>(blankData);
@@ -292,6 +311,18 @@ export default function AdminConsole() {
     setNotificationScheduledAt((current) => current || localDateTimeInput(new Date(now.getTime() + 5 * 60_000)));
     setNotificationScheduleMin(localDateTimeInput(new Date(now.getTime() + 60_000)));
   }, []);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem("rhs-admin-theme");
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    setDarkMode(stored ? stored === "dark" : prefersDark);
+  }, []);
+
+  useEffect(() => {
+    const theme = darkMode ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem("rhs-admin-theme", theme);
+  }, [darkMode]);
 
   const loadData = useCallback(async (quiet = false) => {
     const generation = ++dataRequestGeneration.current;
@@ -648,15 +679,18 @@ export default function AdminConsole() {
     </Panel>
   </>;
 
-  const renderCatalog = () => <>
+  const renderCatalog = () => {
+    const visibleProducts = data.products.filter(isVisibleCatalogProduct);
+    return <>
     {title("Provider catalog", "Browse synced service names and provider availability.")}
-    <Panel title="Synced catalog records" subtitle={`${data.products.length} provider products`} action={<button className="button button-soft" onClick={() => setSection("providers")}>Provider sync →</button>}>
+    <Panel title="Synced catalog records" subtitle={`${visibleProducts.length} provider products`} action={<button className="button button-soft" onClick={() => setSection("providers")}>Provider sync →</button>}>
       <div className="table-wrap"><table><thead><tr><th>Product or service</th><th>Provider</th><th>Type</th><th>Updated</th></tr></thead><tbody>
-        {data.products.slice(0, 200).map((product) => <tr key={product.id}><td>{text(product, "name", "title", "productName") || "Untitled product"}</td><td>{text(product, "companyName", "vendorName", "vendorId", "companyId") || "—"}</td><td>{labelStatus(text(product, "type", "category") || "Service")}</td><td>{dateText(product.updatedAt || product.syncedAt)}</td></tr>)}
-        {data.products.length === 0 && <EmptyRow colSpan={4} text={data.errors.products || "No sync records found."} />}
+        {visibleProducts.slice(0, 200).map((product) => <tr key={product.id}><td>{text(product, "name", "title", "productName") || "Untitled product"}</td><td>{text(product, "companyName", "vendorName", "vendorId", "companyId") || "—"}</td><td>{labelStatus(text(product, "type", "category") || "Service")}</td><td>{dateText(product.updatedAt || product.syncedAt)}</td></tr>)}
+        {visibleProducts.length === 0 && <EmptyRow colSpan={4} text={data.errors.products || "No catalog records available. Thyrocare listings are limited to CBC."} />}
       </tbody></table></div>
     </Panel>
   </>;
+  };
   const renderPlans = () => {
     const today = todayISO;
     const availableMembershipPlans = data.membershipPlans.filter((plan) => plan.active !== false);
@@ -860,7 +894,7 @@ export default function AdminConsole() {
           })}{filteredNotificationClients.length === 0 && <p className="cell-sub">No clients match this search.</p>}</div><small className="cell-sub">{notificationUserIds.length} selected · up to 200 accounts. Showing the first 100 search matches.</small></div>}
           <label>Headline<input name="title" value={notificationTitle} onChange={(event) => setNotificationTitle(event.target.value)} placeholder="Your health update" maxLength={100} required /></label>
           <label>Message<textarea name="body" value={notificationBody} onChange={(event) => setNotificationBody(event.target.value)} placeholder="Write a clear update for your clients" rows={4} maxLength={500} required /></label>
-          <div className="form-grid"><label>Urgency<select name="priority" value={notificationPriority} onChange={(event) => setNotificationPriority(event.target.value)}><option value="normal">Normal</option><option value="high">High priority</option></select></label><label>In-app action<select name="actionRoute" value={notificationActionRoute} onChange={(event) => setNotificationActionRoute(event.target.value)}><option value="">No button</option><option value="/plan-benefits">Open my plan</option><option value="/my-orders">View bookings &amp; orders</option><option value="/view-report">Open health reports</option><option value="/book-now">Browse care services</option><option value="/lab-marketplace">Browse lab tests</option><option value="/health-wellness">Open health &amp; wellness</option><option value="/family">Open family members</option><option value="/support">Contact support</option><option value="/notifications">Open notifications</option></select></label></div>
+          <div className="form-grid"><label>Urgency<select name="priority" value={notificationPriority} onChange={(event) => setNotificationPriority(event.target.value)}><option value="normal">Normal</option><option value="high">High priority</option></select></label><label>Notification button<select name="actionRoute" value={notificationActionRoute} onChange={(event) => { const route = event.target.value; setNotificationActionRoute(route); setNotificationActionLabel(notificationActionLabelDefaults[route] || ""); }}><option value="">No button</option><option value="/lab-marketplace">Lab test</option><option value="/teleconsult">Teleconsultant</option><option value="/view-report">View your report</option><option value="/plan-benefits">View your plan</option><option value="/my-orders">View bookings &amp; orders</option><option value="/reports">Open health reports</option><option value="/health-wellness">Open health &amp; wellness</option><option value="/family">Open family members</option><option value="/support">Contact support</option></select></label></div>
           {notificationActionRoute && <label>Action button text<input name="actionLabel" value={notificationActionLabel} onChange={(event) => setNotificationActionLabel(event.target.value)} placeholder="View details" maxLength={40} /></label>}
           <label className="notification-push-toggle"><input type="checkbox" checked={notificationPushEnabled} onChange={(event) => setNotificationPushEnabled(event.target.checked)} /><span><strong>Send a device push</strong><small>The in-app inbox notice is always saved, even when push is turned off.</small></span></label>
           <div className="notification-preview"><span className="eyebrow">CLIENT PREVIEW</span><strong>{notificationTitle || "Your notification headline"}</strong><p>{notificationBody || "The client will see this message in their inbox."}</p>{notificationActionRoute && <span className="notification-preview-action">{notificationActionLabel || "View details"} →</span>}</div>
@@ -934,7 +968,7 @@ export default function AdminConsole() {
       <ReportCard title="Client membership allowances" detail={`${data.clients.length} client records`} onClick={() => downloadCsv("client_membership_allowances.csv", ["Client UID", "Name", "Email", "Phone", ...quotaOptions.flatMap((quota) => [`${quota.label} monthly allowance`, `${quota.label} remaining`])], data.clients.map((client) => [client.id, text(client, "name", "displayName"), text(client, "email"), text(client, "phone", "phoneNumber"), ...quotaOptions.flatMap((quota) => [number(client, quota.key), remainingQuota(client, quota)])]))} />
       <ReportCard title="Orders & statuses" detail={`${data.orders.length} bookings`} onClick={() => downloadCsv("orders.csv", ["orderId", "orderNumber", "customer", "phone", "provider", "product", "orderStatus", "createdAt"], data.orders.map((order) => [order.id, text(order, "orderNumber"), text(order, "customerName"), text(order, "customerPhone"), text(order, "companyName"), text(order, "productName"), text(order, "orderStatus"), text(order, "createdAt")]))} />
       <ReportCard title="Audit activity" detail={`${data.auditLogs.length} admin actions`} onClick={() => downloadCsv("audit_logs.csv", ["timestamp", "adminName", "role", "action", "entityType", "entityId", "summary"], data.auditLogs.map((entry) => [text(entry, "timestamp"), text(entry, "adminName"), text(entry, "role"), text(entry, "action"), text(entry, "entityType"), text(entry, "entityId"), text(entry, "summary")]))} />
-      <ReportCard title="Provider catalog" detail={`${data.products.length} catalog records`} onClick={() => downloadCsv("catalog.csv", ["id", "name", "provider", "type", "status"], data.products.map((item) => [item.id, text(item, "name", "title"), text(item, "companyName", "vendorId"), text(item, "type", "category"), text(item, "status")]))} />
+      <ReportCard title="Provider catalog" detail={`${data.products.filter(isVisibleCatalogProduct).length} catalog records`} onClick={() => downloadCsv("catalog.csv", ["id", "name", "provider", "type", "status"], data.products.filter(isVisibleCatalogProduct).map((item) => [item.id, text(item, "name", "title"), text(item, "companyName", "vendorId"), text(item, "type", "category"), text(item, "status")]))} />
     </div>
   </>;
   const pages: Record<Section, () => ReactNode> = {
@@ -943,7 +977,7 @@ export default function AdminConsole() {
     activity: renderActivity, admins: renderAdmins, reports: renderReports, plans: renderPlans,
   };
 
-  return <div className="admin-app">
+  return <div className="admin-app" data-theme={darkMode ? "dark" : "light"}>
     <aside className="sidebar">
       <div className="brand"><Image src="/logo.png" alt="Restore Health Services" width={42} height={42} priority /><span><strong>Restore Health</strong><small>ADMIN CONSOLE</small></span></div>
       <div className="workspace-switch"><span className="workspace-avatar">R</span><span><strong>RHS Operations</strong><small>Live workspace</small></span><span className="switch-chevron">⌄</span></div>
@@ -951,18 +985,62 @@ export default function AdminConsole() {
       <div className="sidebar-bottom"><div className="live-connection"><span className="live-dot" /><span><strong>Connected</strong><small>{lastUpdated ? `Updated ${new Date(lastUpdated).toLocaleTimeString()}` : "Syncing live data"}</small></span><button className="icon-button" title="Refresh data" onClick={() => void loadData()} disabled={dataLoading}>↻</button></div><div className="admin-user"><span className="avatar">{initials(admin.name || admin.email)}</span><span><strong>{admin.name || "Admin"}</strong><small>{labelStatus(admin.role)}</small></span><button className="icon-button" title="Sign out" onClick={() => void logout()}>⇥</button></div></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumb"><span>Restore Health</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><label className="global-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search this section..." /><kbd>⌘ K</kbd></label><button className="icon-button top-icon" title="Refresh live data" onClick={() => void loadData()} disabled={dataLoading}><span className={dataLoading ? "spin" : ""}>↻</span></button><span className="top-avatar">{initials(admin.name || admin.email)}</span></div></header>
+      <header className="topbar"><div className="breadcrumb"><span>Restore Health</span><span>/</span><strong>{activeLabel}</strong></div><div className="topbar-actions"><label className="global-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search this section..." /><kbd>⌘ K</kbd></label><button className="theme-toggle" type="button" title={darkMode ? "Switch to light mode" : "Switch to dark mode"} aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"} onClick={() => setDarkMode((current) => !current)}><span aria-hidden="true">{darkMode ? "☼" : "☾"}</span><span>{darkMode ? "Light" : "Dark"}</span></button><button className="icon-button top-icon" title="Refresh live data" onClick={() => void loadData()} disabled={dataLoading}><span className={dataLoading ? "spin" : ""}>↻</span></button><span className="top-avatar">{initials(admin.name || admin.email)}</span></div></header>
       <div className="page-content">
         {error && <div className="global-error"><span>!</span><div><strong>Action or connection issue</strong><p>{error}</p></div><button onClick={() => setError("")}>×</button></div>}
         {Object.entries(data.errors).length > 0 && <div className="partial-warning"><span>!</span><span>{Object.entries(data.errors).length} data source{Object.entries(data.errors).length === 1 ? "" : "s"} could not be loaded. Affected panels show the source error.</span><button onClick={() => void loadData()}>Retry</button></div>}
         {pages[section]()}
       </div>
-      <footer className="footer-line"><span>Restore Health Services · Admin</span><span>Live data · Refreshes every 20 seconds</span></footer>
+      <footer className="footer-line"><span>Restore Health Services · Admin</span><span>Version 4.0.4 · Live data · Refreshes every 20 seconds</span></footer>
     </main>
-    {selectedClient && <div className="drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedClientId(""); }}><aside className="client-drawer"><div className="drawer-head"><span className="eyebrow">CLIENT PROFILE</span><button className="icon-button" onClick={() => setSelectedClientId("")}>×</button></div><div className="drawer-person"><span className="avatar large-avatar">{initials(text(selectedClient, "name", "displayName", "email"))}</span><h2>{text(selectedClient, "name", "displayName") || "RHS member"}</h2><p>{text(selectedClient, "email") || "No email address"}</p><span className="subtle-id">{selectedClient.id}</span></div><div className="client-account-actions">{canManageLogins && <button className="button button-soft" disabled={busy} onClick={() => void runAction("setClientAccountActive", { userId: selectedClient.id, active: selectedClient.active === false }, selectedClient.active === false ? "Client account enabled." : "Client account disabled.").catch(() => undefined)}>{selectedClient.active === false ? "Enable account" : "Disable account"}</button>}{canDeleteClients && <button className="button button-danger" disabled={busy} onClick={() => deleteClient(selectedClient)}>Delete client</button>}</div><div className="detail-contact"><div><small>Phone</small><strong>{text(selectedClient, "phone", "phoneNumber") || "Not provided"}</strong></div><div><small>Email verified</small><strong>{flag(selectedClient, "emailVerified") ? "Yes" : "No"}</strong></div><div><small>Joined</small><strong>{dateText(selectedClient.createdAt)}</strong></div></div><div className="drawer-section"><div className="section-heading compact-heading"><div><h3>Monthly membership allowances</h3><p>Set the total number of bookings included for each provider this month.</p></div></div>{quotaOptions.map((quota) => <div className="wallet-row" key={quota.id}><span className={`wallet-icon ${quota.color}`}>{quota.icon}</span><span className="wallet-info"><strong>{quota.label}</strong><small>{remainingQuota(selectedClient, quota)} remaining of {Math.max(0, number(selectedClient, quota.key))} this month</small></span>{canMutate && <button className="button button-small button-soft" disabled={busy} onClick={() => setDialog({ kind: "membershipQuota", client: selectedClient, provider: quota.id })}>Set allowance</button>}</div>)}</div><FamilyMemberReviewPanel client={selectedClient} requests={selectedClientFamilyRequests} canMutate={canMutate} busy={busy} onReview={(memberId, status) => { void runAction("reviewFamilyMember", { memberId, status }, status === "APPROVED" ? "Family member approved." : "Family member request rejected.").catch(() => undefined); }} /><div className="drawer-section"><div className="section-heading compact-heading"><div><h3>Home screen scores</h3><p>The two circles on the client&apos;s app home screen (0-100%).</p></div></div>{scoreOptions.map((score) => { const value = Math.min(100, Math.max(0, Math.round(number(selectedClient, score.key)))); const change = (delta: number) => void runAction("adjustScore", { userId: selectedClient.id, field: score.key, delta }, `${score.label} updated.`).catch(() => undefined); return <div className="wallet-row" key={score.key}><span className="wallet-icon green">{score.icon}</span><span className="wallet-info"><strong>{score.label}</strong><small>Shown as {value}% in the app</small></span><ExactScoreEditor value={value} busy={busy} canMutate={canMutate} onSave={(target) => change(target - value)} /></div>; })}</div><StaySecureTaskAdmin client={selectedClient} canMutate={canMutate} busy={busy} runAction={runAction} /><ClientPractoHistory clientId={selectedClient.id} /><div className="drawer-section"><div className="section-heading compact-heading"><div><h3>Order history</h3><p>Orders matched by client UID or phone. Filter by date and search order details, partner ID, name, phone, or test.</p></div></div><OrderHistory orders={ordersForClient(selectedClient, data.orders)} compact busy={busy} onRefresh={(order) => void runAction("refreshOrder", { orderId: order.id }, "Provider order status refreshed.").catch(() => undefined)} /></div><div className="drawer-section"><div className="section-heading compact-heading"><div><h3>Saved addresses</h3><p>Client delivery details</p></div></div><AddressList addresses={selectedClient.savedAddresses} /></div></aside></div>}
+    {selectedClient && <div className="drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedClientId(""); }}><aside className="client-drawer"><div className="drawer-head"><span className="eyebrow">CLIENT PROFILE</span><button className="icon-button" onClick={() => setSelectedClientId("")}>×</button></div><div className="drawer-person"><span className="avatar large-avatar">{initials(text(selectedClient, "name", "displayName", "email"))}</span><h2>{text(selectedClient, "name", "displayName") || "RHS member"}</h2><p>{text(selectedClient, "email") || "No email address"}</p><span className="subtle-id">{selectedClient.id}</span></div><div className="client-account-actions">{canManageLogins && <button className="button button-soft" disabled={busy} onClick={() => void runAction("setClientAccountActive", { userId: selectedClient.id, active: selectedClient.active === false }, selectedClient.active === false ? "Client account enabled." : "Client account disabled.").catch(() => undefined)}>{selectedClient.active === false ? "Enable account" : "Disable account"}</button>}{canDeleteClients && <button className="button button-danger" disabled={busy} onClick={() => deleteClient(selectedClient)}>Delete client</button>}</div><div className="detail-contact"><div><small>Phone</small><strong>{text(selectedClient, "phone", "phoneNumber") || "Not provided"}</strong></div><div><small>Email verified</small><strong>{flag(selectedClient, "emailVerified") ? "Yes" : "No"}</strong></div><div><small>Joined</small><strong>{dateText(selectedClient.createdAt)}</strong></div></div><ClientReportsAdmin clientId={selectedClient.id} canMutate={canMutate} /><div className="drawer-section"><div className="section-heading compact-heading"><div><h3>Monthly membership allowances</h3><p>Set the total number of bookings included for each provider this month.</p></div></div>{quotaOptions.map((quota) => <div className="wallet-row" key={quota.id}><span className={`wallet-icon ${quota.color}`}>{quota.icon}</span><span className="wallet-info"><strong>{quota.label}</strong><small>{remainingQuota(selectedClient, quota)} remaining of {Math.max(0, number(selectedClient, quota.key))} this month</small></span>{canMutate && <button className="button button-small button-soft" disabled={busy} onClick={() => setDialog({ kind: "membershipQuota", client: selectedClient, provider: quota.id })}>Set allowance</button>}</div>)}</div><FamilyMemberReviewPanel client={selectedClient} requests={selectedClientFamilyRequests} canMutate={canMutate} busy={busy} onReview={(memberId, status) => { void runAction("reviewFamilyMember", { memberId, status }, status === "APPROVED" ? "Family member approved." : "Family member request rejected.").catch(() => undefined); }} /><div className="drawer-section"><div className="section-heading compact-heading"><div><h3>Home screen scores</h3><p>The two circles on the client&apos;s app home screen (0-100%).</p></div></div>{scoreOptions.map((score) => { const value = Math.min(100, Math.max(0, Math.round(number(selectedClient, score.key)))); const change = (delta: number) => void runAction("adjustScore", { userId: selectedClient.id, field: score.key, delta }, `${score.label} updated.`).catch(() => undefined); return <div className="wallet-row" key={score.key}><span className="wallet-icon green">{score.icon}</span><span className="wallet-info"><strong>{score.label}</strong><small>Shown as {value}% in the app</small></span><ExactScoreEditor value={value} busy={busy} canMutate={canMutate} onSave={(target) => change(target - value)} /></div>; })}</div><StaySecureTaskAdmin client={selectedClient} canMutate={canMutate} busy={busy} runAction={runAction} /><ClientPractoHistory clientId={selectedClient.id} /><div className="drawer-section"><div className="section-heading compact-heading"><div><h3>Order history</h3><p>Orders matched by client UID or phone. Filter by date and search order details, partner ID, name, phone, or test.</p></div></div><OrderHistory orders={ordersForClient(selectedClient, data.orders)} compact busy={busy} onRefresh={(order) => void runAction("refreshOrder", { orderId: order.id }, "Provider order status refreshed.").catch(() => undefined)} /></div><div className="drawer-section"><div className="section-heading compact-heading"><div><h3>Saved addresses</h3><p>Client delivery details</p></div></div><AddressList addresses={selectedClient.savedAddresses} /></div></aside></div>}
     {dialog && <ActionDialog dialog={dialog} companies={data.companies} canMutate={canMutate} busy={busy} onClose={() => setDialog(null)} onSubmit={(action, values, message) => void runAction(action, values, message).catch(() => undefined)} />}
     {notice && <div className="toast"><span>✓</span>{notice}</div>}
   </div>;
+}
+
+function ClientReportsAdmin({ clientId, canMutate }: { clientId: string; canMutate: boolean }) {
+  const [sending, setSending] = useState(false);
+  const [success, setSuccess] = useState("");
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setSending(true);
+    setSuccess("");
+    setError("");
+    try {
+      const values = new FormData(form);
+      values.set("userId", clientId);
+      const response = await fetch("/api/admin/client-report", {
+        method: "POST",
+        body: values,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "The report could not be published.");
+      form.reset();
+      setSuccess("Report added to the client app. A notification was sent.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The report could not be published.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return <section className="drawer-section">
+    <div className="section-heading compact-heading"><div><h3>Client reports</h3><p>Manually add a report if the provider or webhook could not deliver it.</p></div></div>
+    {canMutate ? <form className="stack-form" onSubmit={submit}>
+      <label>Report file<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required /></label>
+      <small className="cell-sub">PDF, JPG or PNG · smaller than 10 MB</small>
+      <label>Report title<input name="title" maxLength={120} required placeholder="e.g. Complete blood count" /></label>
+      <label>Provider / lab<input name="facility" maxLength={120} required defaultValue="Lab report" /></label>
+      <label>Note for the client <span className="optional">optional</span><textarea name="summary" rows={2} maxLength={1000} placeholder="Add a short note about this report" /></label>
+      {error && <div className="data-warning"><span>!</span><span>{error}</span></div>}
+      {success && <div className="security-note"><span>✓</span><div><strong>Report published</strong><p>{success}</p></div></div>}
+      <button className="button button-primary" type="submit" disabled={sending}>{sending ? "Uploading and notifying…" : "Upload report and notify client"}</button>
+    </form> : <div className="empty-state">This admin account has read-only access.</div>}
+  </section>;
 }
 
 function currentIndiaMonth() {
